@@ -1,0 +1,1078 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Scrum Poker</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/7.0.5/signalr.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0f1117;
+      --surface: #1a1d27;
+      --surface2: #242736;
+      --border: #2e3148;
+      --accent: #6c63ff;
+      --accent-hover: #5a52e0;
+      --accent-soft: rgba(108,99,255,0.15);
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --text: #e8e9f0;
+      --text-muted: #8b8fa8;
+      --card-w: 72px;
+      --card-h: 100px;
+      --radius: 12px;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Layout ── */
+    #app { display: flex; flex-direction: column; min-height: 100vh; }
+
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header h1 { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.3px; }
+    header h1 span { color: var(--accent); }
+    .room-badge {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .room-badge code {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 0.9rem;
+      letter-spacing: 2px;
+      font-weight: 600;
+      color: var(--accent);
+    }
+    .badge-copy {
+      background: none;
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      padding: 4px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.8rem;
+      transition: all .15s;
+    }
+    .badge-copy:hover { border-color: var(--accent); color: var(--accent); }
+
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 260px;
+      gap: 0;
+    }
+
+    /* ── Centre panel ── */
+    .centre {
+      padding: 28px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+      overflow-y: auto;
+    }
+
+    /* ── Sidebar ── */
+    .sidebar {
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      padding: 20px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      overflow-y: auto;
+    }
+    .sidebar h3 {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+    }
+
+    /* ── Screens ── */
+    .screen { display: none; }
+    .screen.active { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; gap: 16px; padding: 32px; }
+
+    /* ── Cards ── */
+    .card-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+    }
+    .card-panel h2 {
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--text-muted);
+      margin-bottom: 16px;
+    }
+
+    /* ── Vote cards ── */
+    .vote-cards {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .vote-card {
+      width: var(--card-w);
+      height: var(--card-h);
+      border-radius: 10px;
+      border: 2px solid var(--border);
+      background: var(--surface2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.4rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all .18s;
+      user-select: none;
+      position: relative;
+      color: var(--text);
+    }
+    .vote-card:hover:not(.disabled) {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      transform: translateY(-4px);
+      box-shadow: 0 8px 24px rgba(108,99,255,0.25);
+    }
+    .vote-card.selected {
+      border-color: var(--accent);
+      background: var(--accent);
+      color: #fff;
+      transform: translateY(-6px);
+      box-shadow: 0 10px 30px rgba(108,99,255,0.4);
+    }
+    .vote-card.disabled { opacity: .45; cursor: not-allowed; }
+
+    /* ── Story name ── */
+    .story-banner {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 20px;
+    }
+    .story-banner .label { font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; flex-shrink: 0; }
+    .story-banner .value { font-size: 1rem; font-weight: 600; flex: 1; }
+    .story-banner .value.empty { color: var(--text-muted); font-style: italic; font-weight: 400; }
+
+    /* ── Timer ── */
+    .timer-display {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 1.5rem;
+      font-weight: 700;
+    }
+    .timer-display.warning { color: var(--warning); }
+    .timer-display.danger { color: var(--danger); }
+    .timer-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--success); animation: pulse 1s infinite; }
+    @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:.3; } }
+
+    /* ── Results ── */
+    .results-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .result-card {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 16px;
+      min-width: 100px;
+      text-align: center;
+    }
+    .result-card .r-name { font-size: 0.78rem; color: var(--text-muted); margin-bottom: 6px; }
+    .result-card .r-vote { font-size: 1.8rem; font-weight: 800; color: var(--accent); }
+    .result-card .r-vote.abstain { color: var(--text-muted); font-size: 1rem; font-weight: 400; font-style: italic; }
+    .result-card.spectator { opacity: .5; }
+
+    .avg-banner {
+      background: linear-gradient(135deg, var(--accent), #9c6cff);
+      border-radius: var(--radius);
+      padding: 20px 28px;
+      text-align: center;
+    }
+    .avg-banner .avg-label { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 1px; opacity: .8; }
+    .avg-banner .avg-value { font-size: 3rem; font-weight: 800; line-height: 1.1; }
+
+    /* ── Participants list ── */
+    .participant-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      transition: background .15s;
+    }
+    .participant-row:hover { background: var(--surface2); }
+    .p-avatar {
+      width: 32px; height: 32px;
+      border-radius: 50%;
+      background: var(--accent-soft);
+      border: 1.5px solid var(--accent);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 0.8rem; font-weight: 700;
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+    .p-avatar.spectator { border-color: var(--text-muted); color: var(--text-muted); background: transparent; }
+    .p-name { font-size: 0.875rem; flex: 1; }
+    .p-badge {
+      font-size: 0.65rem;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+    .p-badge.voted { background: rgba(34,197,94,.2); color: var(--success); }
+    .p-badge.waiting { background: var(--surface2); color: var(--text-muted); }
+    .p-badge.spectator-tag { background: rgba(139,143,168,.15); color: var(--text-muted); }
+
+    /* ── Facilitator controls ── */
+    .fac-panel {
+      background: linear-gradient(135deg, rgba(108,99,255,.12), rgba(108,99,255,.04));
+      border: 1px solid rgba(108,99,255,.3);
+      border-radius: var(--radius);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .fac-panel h3 {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--accent);
+      margin-bottom: 0;
+    }
+    .fac-row { display: flex; gap: 8px; align-items: center; }
+    .fac-row input[type=text] {
+      flex: 1;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      color: var(--text);
+      font-size: 0.875rem;
+    }
+    .fac-row input[type=text]:focus { outline: none; border-color: var(--accent); }
+    .fac-row select {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      color: var(--text);
+      font-size: 0.875rem;
+      cursor: pointer;
+    }
+    .fac-row select:focus { outline: none; border-color: var(--accent); }
+
+    /* ── Buttons ── */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 9px 18px;
+      border-radius: 8px;
+      border: none;
+      font-size: 0.875rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all .15s;
+      white-space: nowrap;
+    }
+    .btn:disabled { opacity: .45; cursor: not-allowed; }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+    .btn-success { background: var(--success); color: #fff; }
+    .btn-success:hover:not(:disabled) { background: #16a34a; }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-danger:hover:not(:disabled) { background: #dc2626; }
+    .btn-ghost {
+      background: var(--surface2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-ghost:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+    .btn-sm { padding: 6px 12px; font-size: 0.8rem; }
+    .btn-full { width: 100%; }
+
+    /* ── Landing ── */
+    .landing-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 36px 40px;
+      width: 100%;
+      max-width: 440px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .landing-box h2 { font-size: 1.4rem; font-weight: 700; }
+    .landing-box p { color: var(--text-muted); font-size: 0.9rem; }
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    .field label { font-size: 0.8rem; color: var(--text-muted); font-weight: 500; }
+    .field input {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 14px;
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+    .field input:focus { outline: none; border-color: var(--accent); }
+    .tab-row { display: flex; gap: 2px; background: var(--surface2); border-radius: 8px; padding: 3px; }
+    .tab-btn {
+      flex: 1;
+      padding: 7px 0;
+      border-radius: 6px;
+      border: none;
+      background: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 0.875rem;
+      font-weight: 600;
+      transition: all .15s;
+    }
+    .tab-btn.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+
+    .divider { height: 1px; background: var(--border); }
+
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px 20px;
+      border-radius: 8px;
+      font-size: 0.875rem;
+      transition: transform .25s;
+      z-index: 999;
+      white-space: nowrap;
+    }
+    .toast.show { transform: translateX(-50%) translateY(0); }
+
+    .hidden { display: none !important; }
+
+    /* ── Waiting state ── */
+    .waiting-msg {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 40px;
+      color: var(--text-muted);
+    }
+    .spinner {
+      width: 36px; height: 36px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    @media (max-width: 700px) {
+      main { grid-template-columns: 1fr; }
+      .sidebar { border-left: none; border-top: 1px solid var(--border); }
+      .centre { padding: 16px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ════════════════════════════════════════
+     LANDING SCREEN
+═══════════════════════════════════════════ -->
+<div id="landing-screen" class="screen active">
+  <div style="text-align:center; margin-bottom:8px;">
+    <div style="font-size:2.5rem; margin-bottom:4px;">🃏</div>
+    <h1 style="font-size:1.8rem; font-weight:800;">Scrum <span style="color:var(--accent)">Poker</span></h1>
+    <p style="color:var(--text-muted); margin-top:4px; font-size:0.9rem;">Real-time planning poker for distributed teams</p>
+  </div>
+
+  <div class="landing-box">
+    <div class="tab-row">
+      <button class="tab-btn active" onclick="switchTab('create')">Create Room</button>
+      <button class="tab-btn" onclick="switchTab('join')">Join Room</button>
+    </div>
+
+    <!-- Create -->
+    <div id="create-tab">
+      <div style="display:flex; flex-direction:column; gap:12px; margin-top:4px;">
+        <div class="field">
+          <label>Your Name</label>
+          <input type="text" id="create-name" placeholder="e.g. Alex" />
+        </div>
+        <button class="btn btn-primary btn-full" onclick="createRoom()">Create Room as Facilitator</button>
+      </div>
+    </div>
+
+    <!-- Join -->
+    <div id="join-tab" class="hidden">
+      <div style="display:flex; flex-direction:column; gap:12px; margin-top:4px;">
+        <div class="field">
+          <label>Your Name</label>
+          <input type="text" id="join-name" placeholder="e.g. Alex" />
+        </div>
+        <div class="field">
+          <label>Room Code</label>
+          <input type="text" id="join-code" placeholder="e.g. AB12CD34" style="letter-spacing:2px; text-transform:uppercase;" />
+        </div>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <input type="checkbox" id="join-spectator" style="width:16px;height:16px;accent-color:var(--accent);" />
+          <label for="join-spectator" style="font-size:0.875rem; color:var(--text-muted); cursor:pointer;">Join as spectator (observe only)</label>
+        </div>
+        <button class="btn btn-primary btn-full" onclick="joinRoom()">Join Room</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════
+     MAIN APP
+═══════════════════════════════════════════ -->
+<div id="app-screen" class="screen">
+  <div id="app">
+    <header>
+      <div style="font-size:1.3rem">🃏</div>
+      <h1>Scrum <span>Poker</span></h1>
+
+      <div id="header-story" style="margin-left:20px; font-size:0.95rem; color:var(--text-muted); display:none;">
+        Estimating: <strong id="header-story-name" style="color:var(--text);"></strong>
+      </div>
+
+      <div class="room-badge">
+        <span style="font-size:0.8rem; color:var(--text-muted);">Room</span>
+        <code id="room-code-display"></code>
+        <button class="badge-copy" onclick="copyInvite()">Copy Invite Link</button>
+      </div>
+    </header>
+
+    <main>
+      <!-- Centre -->
+      <div class="centre">
+
+        <!-- Story banner -->
+        <div class="story-banner" id="story-banner">
+          <span class="label">Story</span>
+          <span class="value empty" id="story-display">No story set yet</span>
+        </div>
+
+        <!-- Timer display -->
+        <div id="timer-section" class="hidden" style="display:flex; align-items:center; gap:16px;">
+          <div class="timer-display" id="timer-display">
+            <div class="timer-dot"></div>
+            <span id="timer-text">1:00</span>
+          </div>
+          <span style="color:var(--text-muted); font-size:0.85rem;" id="timer-label">Time remaining</span>
+        </div>
+
+        <!-- Facilitator controls -->
+        <div class="fac-panel" id="fac-panel" style="display:none;">
+          <h3>⚙ Facilitator Controls</h3>
+
+          <div class="fac-row">
+            <input type="text" id="story-input" placeholder="Enter story or ticket name…" />
+            <button class="btn btn-ghost btn-sm" onclick="setStory()">Set</button>
+          </div>
+
+          <div class="fac-row">
+            <select id="timer-duration">
+              <option value="30">30 sec</option>
+              <option value="60" selected>1 min</option>
+              <option value="90">90 sec</option>
+              <option value="120">2 min</option>
+              <option value="180">3 min</option>
+              <option value="300">5 min</option>
+            </select>
+            <button class="btn btn-ghost btn-sm" id="timer-btn" onclick="toggleTimer()">▶ Start Timer</button>
+          </div>
+
+          <div class="fac-row">
+            <button class="btn btn-success btn-sm" id="reveal-btn" onclick="revealVotes()">👁 Reveal Votes</button>
+            <button class="btn btn-ghost btn-sm" onclick="resetRound()">🔄 New Round</button>
+          </div>
+        </div>
+
+        <!-- Vote cards -->
+        <div class="card-panel" id="vote-section">
+          <h2>Your Vote</h2>
+          <div class="vote-cards" id="vote-cards"></div>
+          <p id="spectator-note" class="hidden" style="color:var(--text-muted); font-size:0.875rem; margin-top:12px;">
+            👁 You're observing this session as a spectator.
+          </p>
+        </div>
+
+        <!-- Waiting for votes -->
+        <div id="waiting-section" class="hidden card-panel">
+          <div class="waiting-msg">
+            <div class="spinner"></div>
+            <span id="waiting-text">Waiting for votes…</span>
+          </div>
+        </div>
+
+        <!-- Results -->
+        <div class="card-panel hidden" id="results-section">
+          <h2>Results</h2>
+          <div id="avg-banner-wrap"></div>
+          <div class="results-grid" id="results-grid" style="margin-top:16px;"></div>
+        </div>
+
+      </div>
+
+      <!-- Sidebar -->
+      <div class="sidebar">
+        <div>
+          <h3>Participants <span id="participant-count" style="color:var(--text);"></span></h3>
+          <div id="participants-list"></div>
+        </div>
+
+        <div class="divider"></div>
+
+        <div>
+          <h3>Your Status</h3>
+          <div id="my-status" style="font-size:0.875rem; color:var(--text-muted);">—</div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ══════════════════════════════════════════
+// State
+// ══════════════════════════════════════════
+const FIBONACCI = ['1', '2', '3', '5', '8', '13', '21', '?', '☕'];
+const API = '/api';
+
+let state = {
+  roomId: null,
+  userId: null,
+  name: null,
+  isFacilitator: false,
+  facilitatorToken: null,
+  isSpectator: false,
+  myVote: null,
+  votesRevealed: false,
+  participants: [],
+  storyName: '',
+  timerActive: false,
+  timerDuration: 0,
+  timerStartTime: null,
+  timerInterval: null,
+};
+
+let connection = null;
+
+// ══════════════════════════════════════════
+// Tab switching
+// ══════════════════════════════════════════
+function switchTab(tab) {
+  document.querySelectorAll('.tab-btn').forEach((b, i) =>
+    b.classList.toggle('active', (i === 0) === (tab === 'create'))
+  );
+  document.getElementById('create-tab').classList.toggle('hidden', tab !== 'create');
+  document.getElementById('join-tab').classList.toggle('hidden', tab !== 'join');
+}
+
+// ══════════════════════════════════════════
+// ID helpers
+// ══════════════════════════════════════════
+function genUserId() {
+  return 'u_' + Math.random().toString(36).substring(2, 10);
+}
+
+function getOrCreateUserId() {
+  let id = sessionStorage.getItem('sp_userId');
+  if (!id) { id = genUserId(); sessionStorage.setItem('sp_userId', id); }
+  return id;
+}
+
+// ══════════════════════════════════════════
+// Create room
+// ══════════════════════════════════════════
+async function createRoom() {
+  const name = document.getElementById('create-name').value.trim();
+  if (!name) { showToast('Please enter your name'); return; }
+
+  const userId = getOrCreateUserId();
+  const res = await fetch(`${API}/createRoom`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, userId }),
+  });
+
+  if (!res.ok) { showToast('Failed to create room'); return; }
+  const data = await res.json();
+
+  state.roomId = data.roomId;
+  state.userId = userId;
+  state.name = name;
+  state.isFacilitator = true;
+  state.facilitatorToken = data.facilitatorToken;
+
+  sessionStorage.setItem('sp_facilitatorToken', data.facilitatorToken);
+  sessionStorage.setItem('sp_roomId', data.roomId);
+  sessionStorage.setItem('sp_name', name);
+
+  await initApp({ isFacilitator: true });
+}
+
+// ══════════════════════════════════════════
+// Join room
+// ══════════════════════════════════════════
+async function joinRoom(autoRoomId) {
+  const nameEl = document.getElementById('join-name');
+  const codeEl = document.getElementById('join-code');
+  const spectatorEl = document.getElementById('join-spectator');
+
+  const name = nameEl ? nameEl.value.trim() : state.name;
+  const roomId = autoRoomId || (codeEl ? codeEl.value.trim().toUpperCase() : null);
+  const isSpectator = spectatorEl ? spectatorEl.checked : state.isSpectator;
+
+  if (!name) { showToast('Please enter your name'); return; }
+  if (!roomId) { showToast('Please enter a room code'); return; }
+
+  const userId = getOrCreateUserId();
+  const res = await fetch(`${API}/joinRoom`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ roomId, userId, name, isSpectator }),
+  });
+
+  if (res.status === 404) { showToast('Room not found — check the code'); return; }
+  if (!res.ok) { showToast('Failed to join room'); return; }
+  const data = await res.json();
+
+  state.roomId = roomId;
+  state.userId = userId;
+  state.name = name;
+  state.isSpectator = isSpectator;
+  state.participants = data.participants || [];
+  state.storyName = data.room.storyName || '';
+  state.votesRevealed = data.room.votesRevealed;
+
+  if (data.room.timerActive) {
+    state.timerActive = true;
+    state.timerDuration = data.room.timerDuration;
+    state.timerStartTime = data.room.timerStartTime;
+  }
+
+  sessionStorage.setItem('sp_roomId', roomId);
+  sessionStorage.setItem('sp_name', name);
+
+  await initApp({ isFacilitator: false });
+}
+
+// ══════════════════════════════════════════
+// Init app screen
+// ══════════════════════════════════════════
+async function initApp({ isFacilitator }) {
+  document.getElementById('landing-screen').classList.remove('active');
+  document.getElementById('app-screen').classList.add('active');
+
+  document.getElementById('room-code-display').textContent = state.roomId;
+
+  // Facilitator panel
+  if (isFacilitator) {
+    document.getElementById('fac-panel').style.display = 'flex';
+  }
+
+  // Spectator mode
+  if (state.isSpectator) {
+    document.getElementById('spectator-note').classList.remove('hidden');
+    document.getElementById('vote-cards').style.display = 'none';
+  } else {
+    buildVoteCards();
+  }
+
+  renderParticipants();
+  renderStory();
+  if (state.timerActive) startTimerUI();
+
+  await connectSignalR();
+
+  // Add self to SignalR group (negotiate already handles userId binding)
+  try {
+    await connection.invoke('AddToGroup', state.roomId);
+  } catch {}
+}
+
+// ══════════════════════════════════════════
+// SignalR
+// ══════════════════════════════════════════
+async function connectSignalR() {
+  connection = new signalR.HubConnectionBuilder()
+    .withUrl(`${API}/negotiate?userId=${state.userId}`)
+    .withAutomaticReconnect()
+    .build();
+
+  connection.on('participantJoined', (data) => {
+    state.participants = data.participants;
+    renderParticipants();
+    showToast(`${data.newParticipant.name} joined`);
+  });
+
+  connection.on('voteReceived', (data) => {
+    state.participants = data.participants;
+    renderParticipants();
+  });
+
+  connection.on('votesRevealed', (data) => {
+    state.votesRevealed = true;
+    state.participants = data.participants;
+    renderParticipants();
+    showResults(data.participants, data.average);
+    stopTimerUI();
+  });
+
+  connection.on('roundReset', (data) => {
+    state.votesRevealed = false;
+    state.myVote = null;
+    state.participants = data.participants;
+    if (data.storyName !== undefined) state.storyName = data.storyName;
+    renderParticipants();
+    renderStory();
+    hideResults();
+    resetVoteCards();
+    stopTimerUI();
+    showToast('New round started');
+  });
+
+  connection.on('storyUpdated', (data) => {
+    state.storyName = data.storyName;
+    renderStory();
+  });
+
+  connection.on('timerUpdated', (data) => {
+    state.timerActive = data.timerActive;
+    state.timerDuration = data.timerDuration;
+    state.timerStartTime = data.timerStartTime;
+    if (data.timerActive) startTimerUI();
+    else stopTimerUI();
+  });
+
+  await connection.start();
+}
+
+// ══════════════════════════════════════════
+// Vote cards
+// ══════════════════════════════════════════
+function buildVoteCards() {
+  const wrap = document.getElementById('vote-cards');
+  wrap.innerHTML = '';
+  FIBONACCI.forEach(val => {
+    const card = document.createElement('div');
+    card.className = 'vote-card';
+    card.dataset.value = val;
+    card.textContent = val;
+    card.onclick = () => castVote(val, card);
+    wrap.appendChild(card);
+  });
+}
+
+function resetVoteCards() {
+  document.querySelectorAll('.vote-card').forEach(c => {
+    c.classList.remove('selected', 'disabled');
+  });
+  document.getElementById('vote-section').classList.remove('hidden');
+  document.getElementById('waiting-section').classList.add('hidden');
+  document.getElementById('my-status').textContent = 'Not voted yet';
+  document.getElementById('my-status').style.color = 'var(--text-muted)';
+}
+
+async function castVote(value, cardEl) {
+  if (state.votesRevealed || state.isSpectator) return;
+
+  state.myVote = value;
+  document.querySelectorAll('.vote-card').forEach(c => {
+    c.classList.toggle('selected', c.dataset.value === value);
+    c.classList.add('disabled');
+  });
+
+  document.getElementById('vote-section').classList.add('hidden');
+  document.getElementById('waiting-section').classList.remove('hidden');
+  document.getElementById('waiting-text').textContent = `You voted ${value} — waiting for others…`;
+  document.getElementById('my-status').textContent = `Voted: ${value}`;
+  document.getElementById('my-status').style.color = 'var(--success)';
+
+  await fetch(`${API}/vote`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ roomId: state.roomId, userId: state.userId, vote: value }),
+  });
+}
+
+// ══════════════════════════════════════════
+// Facilitator actions
+// ══════════════════════════════════════════
+async function setStory() {
+  const storyName = document.getElementById('story-input').value.trim();
+  await fetch(`${API}/setStory`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ roomId: state.roomId, facilitatorToken: state.facilitatorToken, storyName }),
+  });
+  document.getElementById('story-input').value = '';
+}
+
+async function revealVotes() {
+  await fetch(`${API}/reveal`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ roomId: state.roomId, facilitatorToken: state.facilitatorToken }),
+  });
+}
+
+async function resetRound() {
+  const storyName = document.getElementById('story-input') ? document.getElementById('story-input').value.trim() : '';
+  await fetch(`${API}/reset`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      roomId: state.roomId,
+      facilitatorToken: state.facilitatorToken,
+      storyName: storyName || undefined,
+    }),
+  });
+  if (storyName) document.getElementById('story-input').value = '';
+}
+
+async function toggleTimer() {
+  const btn = document.getElementById('timer-btn');
+  if (state.timerActive) {
+    await fetch(`${API}/setTimer`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId: state.roomId, facilitatorToken: state.facilitatorToken, action: 'stop' }),
+    });
+  } else {
+    const duration = parseInt(document.getElementById('timer-duration').value);
+    await fetch(`${API}/setTimer`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId: state.roomId, facilitatorToken: state.facilitatorToken, action: 'start', duration }),
+    });
+  }
+}
+
+// ══════════════════════════════════════════
+// Timer UI
+// ══════════════════════════════════════════
+function startTimerUI() {
+  document.getElementById('timer-section').classList.remove('hidden');
+  document.getElementById('timer-section').style.display = 'flex';
+  if (state.isFacilitator) document.getElementById('timer-btn').textContent = '⏹ Stop Timer';
+
+  clearInterval(state.timerInterval);
+  state.timerInterval = setInterval(() => {
+    const elapsed = (Date.now() - new Date(state.timerStartTime).getTime()) / 1000;
+    const remaining = Math.max(0, state.timerDuration - elapsed);
+    const m = Math.floor(remaining / 60);
+    const s = Math.floor(remaining % 60);
+    const disp = document.getElementById('timer-display');
+    document.getElementById('timer-text').textContent = `${m}:${String(s).padStart(2,'0')}`;
+    disp.className = 'timer-display' + (remaining < 10 ? ' danger' : remaining < 30 ? ' warning' : '');
+    if (remaining <= 0) { stopTimerUI(); }
+  }, 500);
+}
+
+function stopTimerUI() {
+  clearInterval(state.timerInterval);
+  state.timerActive = false;
+  document.getElementById('timer-section').classList.add('hidden');
+  document.getElementById('timer-section').style.display = 'none';
+  if (state.isFacilitator) document.getElementById('timer-btn').textContent = '▶ Start Timer';
+}
+
+// ══════════════════════════════════════════
+// Results
+// ══════════════════════════════════════════
+function showResults(participants, average) {
+  document.getElementById('waiting-section').classList.add('hidden');
+  document.getElementById('vote-section').classList.add('hidden');
+  const rs = document.getElementById('results-section');
+  rs.classList.remove('hidden');
+
+  const avgWrap = document.getElementById('avg-banner-wrap');
+  if (average !== null) {
+    avgWrap.innerHTML = `
+      <div class="avg-banner">
+        <div class="avg-label">Average</div>
+        <div class="avg-value">${average}</div>
+      </div>`;
+  } else {
+    avgWrap.innerHTML = '';
+  }
+
+  const grid = document.getElementById('results-grid');
+  grid.innerHTML = '';
+  participants.forEach(p => {
+    const card = document.createElement('div');
+    card.className = 'result-card' + (p.isSpectator ? ' spectator' : '');
+    const voteDisplay = p.isSpectator
+      ? '<span class="r-vote abstain">Spectator</span>'
+      : p.vote !== null
+        ? `<span class="r-vote">${p.vote}</span>`
+        : '<span class="r-vote abstain">—</span>';
+    card.innerHTML = `<div class="r-name">${escHtml(p.name)}</div>${voteDisplay}`;
+    grid.appendChild(card);
+  });
+}
+
+function hideResults() {
+  document.getElementById('results-section').classList.add('hidden');
+  document.getElementById('vote-section').classList.remove('hidden');
+}
+
+// ══════════════════════════════════════════
+// Participants
+// ══════════════════════════════════════════
+function renderParticipants() {
+  const list = document.getElementById('participants-list');
+  list.innerHTML = '';
+  const voters = state.participants.filter(p => !p.isSpectator);
+  const spectators = state.participants.filter(p => p.isSpectator);
+  document.getElementById('participant-count').textContent = `(${state.participants.length})`;
+
+  [...voters, ...spectators].forEach(p => {
+    const row = document.createElement('div');
+    row.className = 'participant-row';
+    const initial = (p.name || '?')[0].toUpperCase();
+    let badge = '';
+    if (p.isSpectator) {
+      badge = '<span class="p-badge spectator-tag">Spectator</span>';
+    } else if (state.votesRevealed) {
+      badge = `<span class="p-badge voted">${p.vote !== null ? p.vote : '—'}</span>`;
+    } else {
+      badge = p.hasVoted
+        ? '<span class="p-badge voted">Voted ✓</span>'
+        : '<span class="p-badge waiting">Waiting…</span>';
+    }
+    row.innerHTML = `
+      <div class="p-avatar ${p.isSpectator ? 'spectator' : ''}">${initial}</div>
+      <span class="p-name">${escHtml(p.name)}${p.userId === state.userId ? ' <span style="color:var(--text-muted);font-size:.7rem;">(you)</span>' : ''}</span>
+      ${badge}`;
+    list.appendChild(row);
+  });
+
+  // Update reveal button state
+  const revealBtn = document.getElementById('reveal-btn');
+  if (revealBtn) {
+    const voted = voters.filter(p => p.hasVoted).length;
+    revealBtn.textContent = `👁 Reveal Votes (${voted}/${voters.length})`;
+  }
+
+  // My status
+  const me = state.participants.find(p => p.userId === state.userId);
+  const statusEl = document.getElementById('my-status');
+  if (state.isSpectator) {
+    statusEl.textContent = 'Spectating';
+  } else if (state.votesRevealed) {
+    statusEl.textContent = me?.vote !== null ? `Your vote: ${me.vote}` : 'Did not vote';
+    statusEl.style.color = 'var(--accent)';
+  } else if (state.myVote) {
+    statusEl.textContent = `Voted: ${state.myVote}`;
+    statusEl.style.color = 'var(--success)';
+  } else {
+    statusEl.textContent = 'Not voted yet';
+    statusEl.style.color = 'var(--text-muted)';
+  }
+}
+
+// ══════════════════════════════════════════
+// Story
+// ══════════════════════════════════════════
+function renderStory() {
+  const el = document.getElementById('story-display');
+  const hdr = document.getElementById('header-story');
+  const hdrName = document.getElementById('header-story-name');
+  if (state.storyName) {
+    el.textContent = state.storyName;
+    el.classList.remove('empty');
+    hdr.style.display = 'block';
+    hdrName.textContent = state.storyName;
+  } else {
+    el.textContent = 'No story set yet';
+    el.classList.add('empty');
+    hdr.style.display = 'none';
+  }
+}
+
+// ══════════════════════════════════════════
+// Invite link
+// ══════════════════════════════════════════
+function copyInvite() {
+  const url = `${location.origin}${location.pathname}?room=${state.roomId}`;
+  navigator.clipboard.writeText(url).then(() => showToast('Invite link copied!'));
+}
+
+// ══════════════════════════════════════════
+// Toast
+// ══════════════════════════════════════════
+let toastTimeout;
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimeout);
+  toastTimeout = setTimeout(() => t.classList.remove('show'), 2800);
+}
+
+// ══════════════════════════════════════════
+// Utils
+// ══════════════════════════════════════════
+function escHtml(str) {
+  return (str || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ══════════════════════════════════════════
+// Auto-join via URL param
+// ══════════════════════════════════════════
+(function autoJoin() {
+  const params = new URLSearchParams(location.search);
+  const room = params.get('room');
+  if (room) {
+    document.getElementById('join-code').value = room.toUpperCase();
+    switchTab('join');
+  }
+})();
+</script>
+</body>
+</html>
